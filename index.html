@@ -1,17 +1,116 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GrantGate Studio — Rubric-Scored Milestone Verification</title>
-<style>body{font-family:system-ui,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#111;background:#fafafa}h1{font-size:1.9rem}.card{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin:1rem 0}code{background:#eee;padding:.1rem .35rem;border-radius:6px;word-break:break-all}.ok{color:#087f23;font-weight:700}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:.4rem .7rem;text-align:left}</style></head>
+<style>body{font-family:system-ui,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#111;background:#fafafa}h1{font-size:1.9rem}.card{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem 1.25rem;margin:1rem 0}code{background:#eee;padding:.1rem .35rem;border-radius:6px;word-break:break-all}.ok{color:#087f23;font-weight:700}.bad{color:#b3261e;font-weight:700}.warn{color:#b26a00;font-weight:700}.muted{color:#555;font-size:.92rem}input{padding:.45rem .6rem;border:1px solid #bbb;border-radius:8px;font-size:1rem;width:9rem}button{padding:.45rem .9rem;border:0;border-radius:8px;background:#111;color:#fff;font-size:1rem;cursor:pointer}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:.4rem .7rem;text-align:left}td.k{border:0;padding:.15rem .8rem .15rem 0;vertical-align:top}</style></head>
 <body><h1>GrantGate Studio</h1>
 <p>Grant milestones judged against a rubric committed <b>on-chain before work is reviewed</b>. Validators score each criterion 0/1/2 against live evidence and must cite a verbatim quote for every point; the contract verifies each quote deterministically and computes the weighted score in basis points. The LLM never decides approval.</p>
-<div class="card"><h2>Live seed grant #0 — <span class="ok">APPROVED</span></h2>
-<p><b>PriceGuard StudioNet milestone</b> · builder Rhiyand · threshold 6000 bps · score <b>8000 bps</b> · quotes verified 3/3</p>
-<table><tr><th>Criterion</th><th>Weight</th><th>Score</th></tr>
-<tr><td>Public GitHub repository contains the Intelligent Contract source code</td><td>40</td><td>2</td></tr>
-<tr><td>Contract deployed live on StudioNet with public explorer address</td><td>40</td><td>1</td></tr>
-<tr><td>README documents the mechanism and how to call the contract</td><td>20</td><td>2</td></tr></table>
-<p>Evidence: <a href="https://github.com/adryanryan03-create/priceguard-genlayer">priceguard-genlayer repo</a> · <a href="https://explorer-studio.genlayer.com/address/0xABbd7ACd0677229E240E246633f8652dFf64c86F">PriceGuard contract</a></p></div>
+<p class="muted">Every status, score and verdict on this page is read <b>live from the GrantGate contract on StudioNet</b> when the page loads — nothing is hardcoded. If a grant is still OPEN, REJECTED or past its deadline on-chain, this page shows exactly that, not APPROVED.</p>
+
+<div class="card"><h2>Live seed grant #0 — <span id="seed-status">reading contract state…</span></h2>
+<div id="seed-body"><p class="muted">Calling <code>get_grant("0")</code> + <code>get_grant_claims("0")</code> on <code>0x5Ae2760fF9C1cA2AeE45DD07fC60FB1Fd9F0E7eE</code>…</p></div></div>
+
+<div class="card"><h2>Check any grant</h2>
+<p>Look up a grant id against live contract state. Unknown ids return NOT FOUND — try <code>999</code>.</p>
+<p><input id="lookup-id" value="0" aria-label="Grant id"> <button id="lookup-btn">Read from contract</button></p>
+<div id="lookup-body"></div></div>
+
+<div class="card"><h2>All grants on-chain</h2>
+<div id="list-body"><p class="muted">Calling <code>list_grants("0","10")</code>…</p></div></div>
+
 <div class="card"><h2>Contract (StudioNet)</h2>
 <p><code>0x5Ae2760fF9C1cA2AeE45DD07fC60FB1Fd9F0E7eE</code></p>
 <p><a href="https://explorer-studio.genlayer.com/address/0x5Ae2760fF9C1cA2AeE45DD07fC60FB1Fd9F0E7eE">Explorer</a> · <a href="https://github.com/adryanryan03-create/grantgate-genlayer">Source repo</a></p>
-<p>Flow: <code>create_grant</code> (immutable rubric + deadline) → <code>submit_claim</code> (evidence URLs, consensus scoring, excerpt proof) → APPROVED/REJECTED by deterministic bps → one <code>appeal</code> with fresh evidence, final verdict.</p></div>
-<p>Built on GenLayer Intelligent Contracts by Rhiyand.</p></body></html>
+<p>Flow: <code>create_grant</code> (immutable rubric + deadline) → <code>submit_claim</code> (evidence URLs, consensus scoring, excerpt proof; refused deterministically after the deadline) → APPROVED/REJECTED by deterministic bps → one <code>appeal_claim</code> with fresh evidence, final verdict (status FINAL).</p></div>
+<p>Built on GenLayer Intelligent Contracts by Rhiyand.</p>
+
+<script type="module">
+let createClient, studionet;
+try {
+  ({ createClient } = await import("https://esm.sh/genlayer-js@2.0.0"));
+  ({ studionet } = await import("https://esm.sh/genlayer-js@2.0.0/chains"));
+} catch {
+  ({ createClient } = await import("https://cdn.jsdelivr.net/npm/genlayer-js@2.0.0/+esm"));
+  ({ studionet } = await import("https://cdn.jsdelivr.net/npm/genlayer-js@2.0.0/chains/+esm"));
+}
+
+const CONTRACT = "0x5Ae2760fF9C1cA2AeE45DD07fC60FB1Fd9F0E7eE";
+const client = createClient({ chain: studionet });
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const read = (fn, args = []) => client.readContract({ address: CONTRACT, functionName: fn, args });
+const fmtTs = (sec) => { const n = Number(sec); return n > 0 ? new Date(n * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC" : "—"; };
+const nowUtc = () => new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+const statusHtml = (s) => s === "APPROVED" ? '<span class="ok">APPROVED</span>'
+  : s === "REJECTED" ? '<span class="bad">REJECTED</span>'
+  : s === "OPEN" ? '<span class="warn">OPEN</span>'
+  : '<b>' + esc(s) + '</b>';
+
+function grantHtml(g, claims, readAt) {
+  const latest = claims && claims.entries && claims.entries.length ? claims.entries[claims.entries.length - 1] : null;
+  const scores = latest ? latest.scores : [];
+  const rows = (g.criteria || []).map((c, i) =>
+    `<tr><td>${esc(c.name)}</td><td>${esc(c.weight)}</td><td>${latest ? esc(scores[i] ?? "—") : "not scored yet"}</td></tr>`).join("");
+  const deadlineNote = g.status === "OPEN" && Number(g.deadline) * 1000 < Date.now()
+    ? `<p class="warn">Deadline has passed while still OPEN — the contract refuses new claims deterministically.</p>` : "";
+  const claimHtml = latest ? `
+    <table>
+    <tr><td class="k">Latest verdict (round ${esc(latest.round_no)})</td><td class="k">${statusHtml(latest.verdict)} · score <b>${esc(latest.score_bps)} bps</b> vs threshold ${esc(g.threshold_bps)} bps</td></tr>
+    <tr><td class="k">Quotes verified</td><td class="k">${esc(latest.quotes_verified)}/${esc(latest.quotes_total)} verbatim in evidence</td></tr>
+    <tr><td class="k">Finding</td><td class="k">${esc(latest.finding)}</td></tr>
+    <tr><td class="k">Evidence</td><td class="k">${(latest.evidence_urls || []).map((u) => `<a href="${esc(u)}">${esc(u)}</a>`).join("<br>")}</td></tr>
+    <tr><td class="k">Claimant</td><td class="k"><code>${esc(latest.claimant)}</code></td></tr>
+    <tr><td class="k">Reviewed at</td><td class="k">${fmtTs(latest.reviewed_at)}</td></tr>
+    </table>` : `<p class="muted">No claim reviewed yet for this grant.</p>`;
+  return `<p><b>${esc(g.title)}</b> · builder ${esc(g.builder)} · funder <code>${esc(g.funder)}</code></p>
+    <table>
+    <tr><td class="k">Status (contract state)</td><td class="k">${statusHtml(g.status)}</td></tr>
+    <tr><td class="k">Grant id</td><td class="k"><code>${esc(g.grant_id)}</code></td></tr>
+    <tr><td class="k">Threshold</td><td class="k">${esc(g.threshold_bps)} bps · total weight ${esc(g.total_weight)}</td></tr>
+    <tr><td class="k">Created at</td><td class="k">${fmtTs(g.created_at)}</td></tr>
+    <tr><td class="k">Deadline</td><td class="k">${fmtTs(g.deadline)}</td></tr>
+    </table>${deadlineNote}
+    <table><tr><th>Criterion (committed rubric)</th><th>Weight</th><th>Score</th></tr>${rows}</table>
+    ${claimHtml}
+    <p class="muted">Read live via <code>get_grant("${esc(g.grant_id)}")</code> + <code>get_grant_claims("${esc(g.grant_id)}")</code> at ${readAt}. Status, scores and verdict are rendered exactly as the contract returns them — an OPEN, REJECTED or FINAL grant can never display as APPROVED here.</p>`;
+}
+
+async function loadGrant(id, statusEl, bodyEl) {
+  try {
+    const g = await read("get_grant", [id]);
+    const claims = await read("get_grant_claims", [id]);
+    if (statusEl) statusEl.innerHTML = statusHtml(g.status);
+    bodyEl.innerHTML = grantHtml(g, claims, nowUtc());
+  } catch (e) {
+    if (statusEl) statusEl.innerHTML = '<span class="bad">READ FAILED</span>';
+    bodyEl.innerHTML = `<p class="bad">Could not read contract state: ${esc(String(e).slice(0, 200))}</p><p class="muted">No status is shown rather than a guessed one — reload to retry.</p>`;
+  }
+}
+
+async function loadList() {
+  const el = document.getElementById("list-body");
+  try {
+    const r = await read("list_grants", ["0", "10"]);
+    const rows = (r.entries || []).map((e) =>
+      `<tr><td><code>${esc(e.grant_id)}</code></td><td>${esc(e.title)}</td><td>${esc(e.builder)}</td><td>${statusHtml(e.status)}</td><td>threshold ${esc(e.threshold_bps)} bps</td><td>deadline ${fmtTs(e.deadline)}</td></tr>`).join("");
+    el.innerHTML = `<p>${esc(r.total)} grant(s) on-chain, read live via <code>list_grants</code>:</p><table>${rows}</table>`;
+  } catch (e) {
+    el.innerHTML = `<p class="bad">Could not read grant list: ${esc(String(e).slice(0, 200))}</p>`;
+  }
+}
+
+async function lookup() {
+  const id = document.getElementById("lookup-id").value.trim();
+  const el = document.getElementById("lookup-body");
+  el.innerHTML = `<p class="muted">Calling <code>get_grant("${esc(id)}")</code>…</p>`;
+  try {
+    const g = await read("get_grant", [id]);
+    const claims = await read("get_grant_claims", [id]);
+    el.innerHTML = grantHtml(g, claims, nowUtc());
+  } catch (e) {
+    el.innerHTML = `<p>Grant <code>${esc(id)}</code> — <span class="bad">NOT FOUND</span></p><p class="muted">The contract reverted ("Grant not found"); unknown grants are never shown as APPROVED.</p>`;
+  }
+}
+
+document.getElementById("lookup-btn").addEventListener("click", lookup);
+loadGrant("0", document.getElementById("seed-status"), document.getElementById("seed-body"));
+loadList();
+</script>
+</body></html>
